@@ -383,6 +383,40 @@ class SystemConfigAdmin(ModelView, model=SystemConfig):
     can_view_details = True
 
 
+class HelpView(BaseView):
+    """Custom view with instructions for admin panel."""
+
+    name = "Help"
+    icon = "fa-solid fa-circle-question"
+
+    @expose("/help", methods=["GET"])
+    async def help_page(self, request: Request) -> Response:
+        """Display help and instructions page."""
+        providers = [
+            {
+                "name": "OpenAI",
+                "description": "GPT-4, GPT-3.5, and compatible models",
+                "config_key": "OPENAI_API_KEY",
+            },
+            {
+                "name": "Anthropic",
+                "description": "Claude 3, Claude 2 models",
+                "config_key": "ANTHROPIC_API_KEY",
+            },
+            {
+                "name": "GigaChat",
+                "description": "Sber GigaChat models",
+                "config_key": "GIGACHAT_AUTH_KEY",
+            },
+        ]
+
+        return await self.templates.TemplateResponse(
+            request,
+            "sqladmin/help.html",
+            context={"providers": providers},
+        )
+
+
 class UsersAdmin(BaseView):
     """Custom view to display users from omnimap-back with their token balances."""
 

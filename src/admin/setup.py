@@ -9,6 +9,7 @@ from src.admin.auth import JWTAdminAuth
 from src.admin.views import (
     AuditLogAdmin,
     DialogAdmin,
+    HelpView,
     MessageAdmin,
     ModelAdmin,
     SystemConfigAdmin,
@@ -61,6 +62,9 @@ def setup_admin(app: FastAPI) -> Admin:
     admin.add_view(MessageAdmin)
     admin.add_view(AuditLogAdmin)
     admin.add_view(SystemConfigAdmin)
+
+    # Register help view (at the end of menu)
+    admin.add_view(HelpView)
 
     logger.info("Admin panel configured at /admin")
 

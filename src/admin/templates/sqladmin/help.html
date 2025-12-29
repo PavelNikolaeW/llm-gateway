@@ -1,0 +1,233 @@
+{% extends "sqladmin/layout.html" %}
+
+{% block content %}
+<div class="container-xl">
+    <div class="page-header d-print-none">
+        <div class="row align-items-center">
+            <div class="col-auto">
+                <h2 class="page-title">
+                    <i class="fa-solid fa-circle-question me-2"></i>
+                    Help & Instructions
+                </h2>
+            </div>
+        </div>
+    </div>
+
+    <div class="row mt-3">
+        <!-- Adding New Models -->
+        <div class="col-md-6 mb-4">
+            <div class="card h-100">
+                <div class="card-header">
+                    <h3 class="card-title">
+                        <i class="fa-solid fa-robot me-2 text-primary"></i>
+                        Adding New Models
+                    </h3>
+                </div>
+                <div class="card-body">
+                    <p class="text-muted">Add models from existing providers (OpenAI, Anthropic, GigaChat):</p>
+                    <ol class="mb-3">
+                        <li>Go to <a href="{{ request.url_for('admin:list', identity='model') }}"><strong>Models</strong></a></li>
+                        <li>Click <strong>Create</strong></li>
+                        <li>Fill in the fields:
+                            <ul>
+                                <li><code>name</code> - exact model name (e.g., <code>gpt-4-turbo</code>)</li>
+                                <li><code>provider</code> - one of: <code>openai</code>, <code>anthropic</code>, <code>gigachat</code></li>
+                                <li><code>cost_per_1k_prompt_tokens</code> - cost per 1K input tokens</li>
+                                <li><code>cost_per_1k_completion_tokens</code> - cost per 1K output tokens</li>
+                                <li><code>context_window</code> - max tokens in context</li>
+                                <li><code>enabled</code> - check to activate</li>
+                            </ul>
+                        </li>
+                        <li>Save the model</li>
+                        <li><strong>Important:</strong> Call <code>POST /api/v1/admin/models/reload</code> to apply changes</li>
+                    </ol>
+                    <div class="alert alert-info">
+                        <i class="fa-solid fa-lightbulb me-2"></i>
+                        Model names must match the provider's API exactly. Check provider documentation for valid model names.
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Managing API Keys -->
+        <div class="col-md-6 mb-4">
+            <div class="card h-100">
+                <div class="card-header">
+                    <h3 class="card-title">
+                        <i class="fa-solid fa-key me-2 text-warning"></i>
+                        Managing API Keys
+                    </h3>
+                </div>
+                <div class="card-body">
+                    <p class="text-muted">Update API keys without rebuilding:</p>
+                    <ol class="mb-3">
+                        <li>Go to <a href="{{ request.url_for('admin:list', identity='system-config') }}"><strong>System Config</strong></a></li>
+                        <li>Find or create the key:
+                            <ul>
+                                <li><code>OPENAI_API_KEY</code> - OpenAI API key</li>
+                                <li><code>ANTHROPIC_API_KEY</code> - Anthropic API key</li>
+                                <li><code>GIGACHAT_AUTH_KEY</code> - GigaChat auth key</li>
+                                <li><code>OPENAI_BASE_URL</code> - Custom OpenAI-compatible URL</li>
+                            </ul>
+                        </li>
+                        <li>Edit the value</li>
+                        <li>Check <code>is_secret</code> for sensitive values</li>
+                        <li>Save - changes apply immediately (no restart needed)</li>
+                    </ol>
+                    <div class="alert alert-warning">
+                        <i class="fa-solid fa-shield-halved me-2"></i>
+                        Secret values are masked in the list view. Database values override ENV variables.
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Adding New Providers -->
+        <div class="col-md-6 mb-4">
+            <div class="card h-100">
+                <div class="card-header">
+                    <h3 class="card-title">
+                        <i class="fa-solid fa-plug me-2 text-success"></i>
+                        Adding New Providers
+                    </h3>
+                </div>
+                <div class="card-body">
+                    <p class="text-muted">Adding a new LLM provider requires code changes:</p>
+                    <ol class="mb-3">
+                        <li>Create client adapter in <code>src/integrations/</code>:
+                            <ul>
+                                <li><code>newprovider_client.py</code></li>
+                                <li>Implement <code>LLMProviderContract</code> protocol</li>
+                            </ul>
+                        </li>
+                        <li>Register in <code>src/integrations/llm_factory.py</code>:
+                            <ul>
+                                <li>Add to <code>SUPPORTED_PROVIDERS</code> set</li>
+                                <li>Add case in <code>get_provider()</code></li>
+                                <li>Add case in <code>get_llm_provider_with_config()</code></li>
+                            </ul>
+                        </li>
+                        <li>Add config keys to <code>src/domain/config_service.py</code></li>
+                        <li>Redeploy the application</li>
+                        <li>Add models via admin panel (see left)</li>
+                    </ol>
+                    <div class="alert alert-secondary">
+                        <i class="fa-solid fa-code me-2"></i>
+                        For OpenAI-compatible APIs (LM Studio, Ollama), use <code>OPENAI_BASE_URL</code> instead of adding a new provider.
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Token Management -->
+        <div class="col-md-6 mb-4">
+            <div class="card h-100">
+                <div class="card-header">
+                    <h3 class="card-title">
+                        <i class="fa-solid fa-coins me-2 text-info"></i>
+                        Token Management
+                    </h3>
+                </div>
+                <div class="card-body">
+                    <p class="text-muted">Manage user token balances and limits:</p>
+                    <ol class="mb-3">
+                        <li>Go to <a href="{{ request.url_for('admin:users') }}"><strong>Users</strong></a> to see all users with balances</li>
+                        <li>To add tokens:
+                            <ul>
+                                <li>Go to <a href="{{ request.url_for('admin:list', identity='token-balance') }}"><strong>Token Balances</strong></a></li>
+                                <li>Edit user's balance directly</li>
+                            </ul>
+                        </li>
+                        <li>To set limits:
+                            <ul>
+                                <li>Edit balance and set <code>limit</code> field</li>
+                                <li><code>null</code> = unlimited</li>
+                            </ul>
+                        </li>
+                        <li>View history in <a href="{{ request.url_for('admin:list', identity='token-transaction') }}"><strong>Token Transactions</strong></a></li>
+                    </ol>
+                    <div class="alert alert-info">
+                        <i class="fa-solid fa-info-circle me-2"></i>
+                        Use the API endpoints <code>/admin/users/{id}/tokens</code> for programmatic top-ups.
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Quick Reference -->
+    <div class="card mt-2">
+        <div class="card-header">
+            <h3 class="card-title">
+                <i class="fa-solid fa-terminal me-2"></i>
+                API Quick Reference
+            </h3>
+        </div>
+        <div class="card-body">
+            <div class="table-responsive">
+                <table class="table table-vcenter">
+                    <thead>
+                        <tr>
+                            <th>Action</th>
+                            <th>Endpoint</th>
+                            <th>Description</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><span class="badge bg-green">POST</span></td>
+                            <td><code>/api/v1/admin/models/reload</code></td>
+                            <td>Reload models into memory after changes</td>
+                        </tr>
+                        <tr>
+                            <td><span class="badge bg-blue">GET</span></td>
+                            <td><code>/api/v1/admin/config</code></td>
+                            <td>View all configuration values</td>
+                        </tr>
+                        <tr>
+                            <td><span class="badge bg-green">POST</span></td>
+                            <td><code>/api/v1/admin/config/init</code></td>
+                            <td>Initialize configs from ENV variables</td>
+                        </tr>
+                        <tr>
+                            <td><span class="badge bg-green">POST</span></td>
+                            <td><code>/api/v1/admin/users/{id}/tokens</code></td>
+                            <td>Top-up or deduct user tokens</td>
+                        </tr>
+                        <tr>
+                            <td><span class="badge bg-cyan">PATCH</span></td>
+                            <td><code>/api/v1/admin/users/{id}/limits</code></td>
+                            <td>Set user token limit</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- Supported Providers -->
+    <div class="card mt-4">
+        <div class="card-header">
+            <h3 class="card-title">
+                <i class="fa-solid fa-server me-2"></i>
+                Supported Providers
+            </h3>
+        </div>
+        <div class="card-body">
+            <div class="row">
+                {% for provider in providers %}
+                <div class="col-md-4 mb-3">
+                    <div class="card bg-light">
+                        <div class="card-body text-center">
+                            <h4>{{ provider.name }}</h4>
+                            <p class="text-muted mb-2">{{ provider.description }}</p>
+                            <small class="text-muted">Config: <code>{{ provider.config_key }}</code></small>
+                        </div>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
