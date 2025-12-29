@@ -35,6 +35,7 @@ from src.admin import setup_admin
 from src.config.logging import configure_logging, get_logger
 from src.config.settings import settings
 from src.data.database import get_session_maker
+from src.domain.config_service import config_service
 from src.domain.model_registry import model_registry
 from src.integrations.jwt_validator import JWTValidator
 from src.shared.metrics import record_http_request
@@ -71,6 +72,13 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     session_maker = get_session_maker()
     async with session_maker() as session:
         await model_registry.load_models(session)
+
+        # Initialize system configs from ENV (if not already in DB)
+        config_count = await config_service.initialize_defaults(session)
+        if config_count > 0:
+            await session.commit()
+            logger.info(f"Initialized {config_count} configs from environment")
+
     logger.info(f"Model registry loaded: {len(model_registry.get_all_models())} models")
 
     yield

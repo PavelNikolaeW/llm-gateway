@@ -337,8 +337,12 @@ class SystemConfigAdmin(ModelView, model=SystemConfig):
     name_plural = "System Configs"
     icon = "fa-solid fa-gear"
 
+    # Include primary key in form (key is a string PK, not auto-generated)
+    form_include_pk = True
+
     column_list = [
         SystemConfig.key,
+        SystemConfig.value,
         SystemConfig.is_secret,
         SystemConfig.description,
         SystemConfig.updated_at,
