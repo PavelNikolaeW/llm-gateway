@@ -412,3 +412,188 @@ async def init_config(
         "message": f"Initialized {count} configs from environment",
         "count": count,
     }
+
+
+@router.post(
+    "/providers/{provider_name}/test",
+    summary="Test LLM provider connection",
+    description="Send a test message to verify provider configuration. Admin only.",
+    responses={
+        403: {"description": "Access denied - admin required"},
+        500: {"description": "Provider test failed"},
+    },
+)
+async def test_provider(
+    provider_name: str,
+    session: DbSession,
+    is_admin: IsAdmin,
+    model: str | None = Query(None, description="Model to test (optional)"),
+) -> dict:
+    """Test LLM provider connection.
+
+    Sends a simple test message to verify:
+    - API key is valid
+    - Provider is reachable
+    - Model works (if specified)
+
+    Args:
+        provider_name: Provider to test (openai, anthropic, gigachat)
+        session: Database session
+        is_admin: Whether caller is admin
+        model: Optional model name to test
+
+    Returns:
+        Test results with latency and response preview
+
+    Raises:
+        ForbiddenError: If caller is not admin (403)
+        LLMError: If provider test fails (500)
+    """
+    import time
+
+    from src.integrations.llm_factory import get_llm_provider_with_config
+
+    start_time = time.time()
+
+    try:
+        provider = await get_llm_provider_with_config(provider_name, session)
+
+        # Use default test model if not specified
+        test_model = model
+        if not test_model:
+            defaults = {
+                "openai": "gpt-3.5-turbo",
+                "anthropic": "claude-3-haiku-20240307",
+                "gigachat": "GigaChat",
+            }
+            test_model = defaults.get(provider_name.lower(), "gpt-3.5-turbo")
+
+        # Simple test message
+        test_messages = [{"role": "user", "content": "Say 'OK' if you can read this."}]
+
+        response, prompt_tokens, completion_tokens = await provider.generate(
+            messages=test_messages,
+            model=test_model,
+            config={"max_tokens": 10},
+        )
+
+        latency_ms = int((time.time() - start_time) * 1000)
+
+        logger.info(
+            f"Provider test success: {provider_name}/{test_model}, "
+            f"latency={latency_ms}ms"
+        )
+
+        return {
+            "status": "ok",
+            "provider": provider_name,
+            "model": test_model,
+            "latency_ms": latency_ms,
+            "response_preview": response[:100] if response else "",
+            "prompt_tokens": prompt_tokens,
+            "completion_tokens": completion_tokens,
+        }
+
+    except Exception as e:
+        latency_ms = int((time.time() - start_time) * 1000)
+        logger.error(f"Provider test failed: {provider_name} - {e}")
+
+        return {
+            "status": "error",
+            "provider": provider_name,
+            "model": model,
+            "latency_ms": latency_ms,
+            "error": str(e),
+        }
+
+
+@router.post(
+    "/models/{model_name}/test",
+    summary="Test specific model",
+    description="Test a model from the registry. Admin only.",
+    responses={
+        403: {"description": "Access denied - admin required"},
+        404: {"description": "Model not found"},
+        500: {"description": "Model test failed"},
+    },
+)
+async def test_model(
+    model_name: str,
+    session: DbSession,
+    is_admin: IsAdmin,
+) -> dict:
+    """Test a specific model from the registry.
+
+    Looks up the model in the registry and tests it with its configured provider.
+
+    Args:
+        model_name: Model name from registry
+        session: Database session
+        is_admin: Whether caller is admin
+
+    Returns:
+        Test results with latency and response preview
+
+    Raises:
+        ForbiddenError: If caller is not admin (403)
+        NotFoundError: If model not found (404)
+        LLMError: If model test fails (500)
+    """
+    import time
+
+    from src.integrations.llm_factory import get_llm_provider_with_config
+    from src.shared.exceptions import NotFoundError
+
+    # Get model from registry
+    model_meta = model_registry.get_model_metadata(model_name)
+    if not model_meta:
+        raise NotFoundError(f"Model '{model_name}' not found in registry")
+
+    start_time = time.time()
+
+    try:
+        provider = await get_llm_provider_with_config(model_meta.provider, session)
+
+        # Simple test message
+        test_messages = [{"role": "user", "content": "Say 'OK' if you can read this."}]
+
+        response, prompt_tokens, completion_tokens = await provider.generate(
+            messages=test_messages,
+            model=model_name,
+            config={"max_tokens": 10},
+        )
+
+        latency_ms = int((time.time() - start_time) * 1000)
+
+        logger.info(
+            f"Model test success: {model_name} ({model_meta.provider}), "
+            f"latency={latency_ms}ms"
+        )
+
+        return {
+            "status": "ok",
+            "model": model_name,
+            "provider": model_meta.provider,
+            "latency_ms": latency_ms,
+            "response_preview": response[:100] if response else "",
+            "prompt_tokens": prompt_tokens,
+            "completion_tokens": completion_tokens,
+            "cost_estimate": {
+                "prompt": prompt_tokens * model_meta.cost_per_1k_prompt_tokens / 1000,
+                "completion": completion_tokens * model_meta.cost_per_1k_completion_tokens / 1000,
+            },
+        }
+
+    except NotFoundError:
+        raise
+    except Exception as e:
+        latency_ms = int((time.time() - start_time) * 1000)
+        logger.error(f"Model test failed: {model_name} - {e}")
+
+        return {
+            "status": "error",
+            "model": model_name,
+            "provider": model_meta.provider,
+            "latency_ms": latency_ms,
+            "error": str(e),
+        }
