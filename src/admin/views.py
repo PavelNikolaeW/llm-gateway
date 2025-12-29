@@ -401,11 +401,13 @@ class ProviderStatusView(BaseView):
 
         for model in all_models:
             if model.provider in models_by_provider:
-                models_by_provider[model.provider].append({
-                    "name": model.name,
-                    "enabled": model.enabled,
-                    "context_window": model.context_window,
-                })
+                models_by_provider[model.provider].append(
+                    {
+                        "name": model.name,
+                        "enabled": model.enabled,
+                        "context_window": model.context_window,
+                    }
+                )
 
         # Provider metadata
         providers = [

@@ -211,9 +211,7 @@ async def get_llm_provider_with_config(
     if provider_name not in SUPPORTED_PROVIDERS:
         available = ", ".join(sorted(SUPPORTED_PROVIDERS))
         logger.error(f"Unknown LLM provider: {provider_name}")
-        raise LLMError(
-            f"Unknown LLM provider '{provider_name}'. Supported providers: {available}"
-        )
+        raise LLMError(f"Unknown LLM provider '{provider_name}'. Supported providers: {available}")
 
     try:
         if provider_name == "openai":

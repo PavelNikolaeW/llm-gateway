@@ -479,10 +479,7 @@ async def test_provider(
 
         latency_ms = int((time.time() - start_time) * 1000)
 
-        logger.info(
-            f"Provider test success: {provider_name}/{test_model}, "
-            f"latency={latency_ms}ms"
-        )
+        logger.info(f"Provider test success: {provider_name}/{test_model}, latency={latency_ms}ms")
 
         return {
             "status": "ok",
@@ -566,8 +563,7 @@ async def test_model(
         latency_ms = int((time.time() - start_time) * 1000)
 
         logger.info(
-            f"Model test success: {model_name} ({model_meta.provider}), "
-            f"latency={latency_ms}ms"
+            f"Model test success: {model_name} ({model_meta.provider}), latency={latency_ms}ms"
         )
 
         return {
