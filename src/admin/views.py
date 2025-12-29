@@ -402,9 +402,12 @@ class UsersAdmin(BaseView):
 
         # Get token balances from database
         balances: dict[int, TokenBalance] = {}
-        async with self.session_maker() as session:
-            from sqlalchemy import select
+        from sqlalchemy import select
 
+        from src.data.database import get_session_maker
+
+        session_maker = get_session_maker()
+        async with session_maker() as session:
             result = await session.execute(select(TokenBalance))
             for balance in result.scalars():
                 balances[balance.user_id] = balance
