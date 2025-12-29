@@ -2,15 +2,21 @@
 
 Factory pattern implementation for selecting the appropriate LLM provider
 adapter (OpenAI or Anthropic) based on provider name or model metadata.
+
+Supports dynamic configuration from database (via ConfigService) with
+fallback to environment variables.
 """
 
 import logging
-from typing import Protocol, Any
 from collections.abc import AsyncGenerator
+from typing import Any, Protocol
 
-from src.integrations.anthropic_client import AnthropicProvider
-from src.integrations.gigachat_client import GigaChatProvider
-from src.integrations.openai_client import OpenAIProvider
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.domain.config_service import config_service
+from src.integrations.anthropic_client import AnthropicClient, AnthropicProvider
+from src.integrations.gigachat_client import GigaChatClient, GigaChatProvider
+from src.integrations.openai_client import OpenAIClient, OpenAIProvider
 from src.shared.exceptions import LLMError
 
 logger = logging.getLogger(__name__)
@@ -179,3 +185,60 @@ def get_llm_provider(provider_name: str) -> LLMProviderContract:
         LLMError: If provider is unknown or initialization fails (500)
     """
     return LLMProviderFactory.get_provider(provider_name)
+
+
+async def get_llm_provider_with_config(
+    provider_name: str,
+    session: AsyncSession,
+) -> LLMProviderContract:
+    """Get LLM provider adapter with dynamic config from database.
+
+    This function reads API keys and settings from database first,
+    falling back to environment variables if not set in DB.
+
+    Args:
+        provider_name: Provider name ('openai', 'anthropic', 'gigachat')
+        session: Database session for config lookup
+
+    Returns:
+        LLM provider adapter configured with dynamic settings
+
+    Raises:
+        LLMError: If provider is unknown or initialization fails (500)
+    """
+    provider_name = provider_name.lower().strip()
+
+    if provider_name not in SUPPORTED_PROVIDERS:
+        available = ", ".join(sorted(SUPPORTED_PROVIDERS))
+        logger.error(f"Unknown LLM provider: {provider_name}")
+        raise LLMError(
+            f"Unknown LLM provider '{provider_name}'. Supported providers: {available}"
+        )
+
+    try:
+        if provider_name == "openai":
+            api_key = await config_service.get(session, "OPENAI_API_KEY")
+            base_url = await config_service.get(session, "OPENAI_BASE_URL")
+            client = OpenAIClient(api_key=api_key, base_url=base_url)
+            return OpenAIProvider(client=client)
+
+        elif provider_name == "anthropic":
+            api_key = await config_service.get(session, "ANTHROPIC_API_KEY")
+            base_url = await config_service.get(session, "ANTHROPIC_BASE_URL")
+            client = AnthropicClient(api_key=api_key, base_url=base_url)
+            return AnthropicProvider(client=client)
+
+        elif provider_name == "gigachat":
+            auth_key = await config_service.get(session, "GIGACHAT_AUTH_KEY")
+            scope = await config_service.get(session, "GIGACHAT_SCOPE") or "GIGACHAT_API_PERS"
+            client = GigaChatClient(auth_key=auth_key, scope=scope)
+            return GigaChatProvider(client=client)
+
+        else:
+            raise LLMError(f"Unsupported provider: {provider_name}")
+
+    except LLMError:
+        raise
+    except Exception as e:
+        logger.error(f"Failed to initialize {provider_name} provider: {e}")
+        raise LLMError(f"Failed to initialize LLM provider '{provider_name}': {e}")

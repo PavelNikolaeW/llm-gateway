@@ -20,6 +20,7 @@ from src.api.dependencies import (
     DbSession,
     IsAdmin,
 )
+from src.domain.config_service import CONFIG_KEYS, config_service
 from src.domain.model_registry import model_registry
 from src.shared.schemas import (
     GlobalStatsResponse,
@@ -327,4 +328,87 @@ async def reload_models(
         "status": "ok",
         "message": f"Reloaded {len(models)} models",
         "models": [m.name for m in models],
+    }
+
+
+@router.get(
+    "/config",
+    summary="Get all configuration values",
+    description="Get all known configuration values with their sources (database or ENV). Admin only.",
+    responses={
+        403: {"description": "Access denied - admin required"},
+    },
+)
+async def get_config(
+    session: DbSession,
+    is_admin: IsAdmin,
+) -> list[dict]:
+    """Get all configuration values.
+
+    Returns list of config entries with:
+    - key: Config key name
+    - value: Value (masked if secret)
+    - source: Where value comes from ('database', 'env', or 'none')
+    - is_secret: Whether this is a secret value
+
+    Raises:
+        ForbiddenError: If caller is not admin (403)
+    """
+    configs = await config_service.get_all_configs(session)
+
+    result = []
+    for cfg in configs:
+        value = cfg.value
+        # Mask secret values
+        if cfg.is_secret and value:
+            value = value[:4] + "..." + value[-4:] if len(value) > 8 else "****"
+
+        result.append(
+            {
+                "key": cfg.key,
+                "value": value,
+                "source": cfg.source,
+                "is_secret": cfg.is_secret,
+                "description": CONFIG_KEYS.get(cfg.key, {}).get("description", ""),
+            }
+        )
+
+    return result
+
+
+@router.post(
+    "/config/init",
+    summary="Initialize configs from environment",
+    description="Copy configuration values from ENV variables to database. Admin only.",
+    responses={
+        403: {"description": "Access denied - admin required"},
+    },
+)
+async def init_config(
+    session: DbSession,
+    is_admin: IsAdmin,
+) -> dict:
+    """Initialize configs from environment variables.
+
+    Copies ENV values to database for keys that:
+    - Have ENV values set
+    - Don't already exist in database
+
+    This allows managing configs through admin panel after initial setup.
+
+    Returns:
+        Count of configs initialized
+
+    Raises:
+        ForbiddenError: If caller is not admin (403)
+    """
+    count = await config_service.initialize_defaults(session)
+    await session.commit()
+
+    logger.info(f"Initialized {count} configs from environment")
+
+    return {
+        "status": "ok",
+        "message": f"Initialized {count} configs from environment",
+        "count": count,
     }

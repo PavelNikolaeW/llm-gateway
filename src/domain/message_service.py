@@ -190,6 +190,7 @@ class MessageService:
         data: MessageCreate,
         config: dict[str, Any] | None = None,
         is_admin: bool = False,
+        llm_provider: LLMProvider | None = None,
     ) -> MessageResponse:
         """Send a message and get LLM response (non-streaming).
 
@@ -200,6 +201,7 @@ class MessageService:
             data: Message data
             config: Optional LLM config overrides
             is_admin: Whether user is admin
+            llm_provider: Optional LLM provider (overrides default)
 
         Returns:
             Assistant message response
@@ -242,12 +244,13 @@ class MessageService:
         # Build messages for LLM (user message already saved above)
         messages = await self._build_messages_for_llm(session, dialog)
 
-        # Call LLM
-        if self.llm_provider is None:
+        # Use provided provider or default
+        provider = llm_provider or self.llm_provider
+        if provider is None:
             raise LLMError("LLM provider not configured")
 
         try:
-            response_content, prompt_tokens, completion_tokens = await self.llm_provider.generate(
+            response_content, prompt_tokens, completion_tokens = await provider.generate(
                 messages=messages,
                 model=dialog.model_name,
                 config=config,
@@ -334,6 +337,7 @@ class MessageService:
         data: MessageCreate,
         config: dict[str, Any] | None = None,
         is_admin: bool = False,
+        llm_provider: LLMProvider | None = None,
     ) -> AsyncGenerator[StreamChunk, None]:
         """Send a message and stream LLM response.
 
@@ -344,6 +348,7 @@ class MessageService:
             data: Message data
             config: Optional LLM config overrides
             is_admin: Whether user is admin
+            llm_provider: Optional LLM provider (overrides default)
 
         Yields:
             StreamChunk objects with response content
@@ -386,8 +391,9 @@ class MessageService:
         # Build messages for LLM (user message already saved above)
         messages = await self._build_messages_for_llm(session, dialog)
 
-        # Call LLM with streaming
-        if self.llm_provider is None:
+        # Use provided provider or default
+        provider = llm_provider or self.llm_provider
+        if provider is None:
             raise LLMError("LLM provider not configured")
 
         full_response = ""
@@ -395,7 +401,7 @@ class MessageService:
         completion_tokens = 0
 
         try:
-            async for chunk, done, p_tokens, c_tokens in self.llm_provider.generate_stream(
+            async for chunk, done, p_tokens, c_tokens in provider.generate_stream(
                 messages=messages,
                 model=dialog.model_name,
                 config=config,

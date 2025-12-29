@@ -7,7 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.data.cache import cache_service
-from src.data.models import Dialog, Message, Model, TokenBalance, TokenTransaction
+from src.data.models import Dialog, Message, Model, SystemConfig, TokenBalance, TokenTransaction
 from src.data.repository import BaseRepository
 
 
@@ -406,3 +406,102 @@ class ModelRepository(BaseRepository[Model]):
             query = query.where(Model.enabled.is_(True))
         result = await session.execute(query)
         return list(result.scalars().all())
+
+
+class SystemConfigRepository(BaseRepository[SystemConfig]):
+    """Repository for SystemConfig model."""
+
+    def __init__(self):
+        super().__init__(SystemConfig)
+
+    async def get_by_key(self, session: AsyncSession, key: str) -> SystemConfig | None:
+        """Get config by key.
+
+        Uses cache with 5 min TTL.
+        """
+        # Try cache first
+        cached = await cache_service.get(f"config:{key}")
+        if cached:
+            return SystemConfig(
+                key=cached["key"],
+                value=cached["value"],
+                is_secret=cached["is_secret"],
+                description=cached.get("description"),
+                updated_at=datetime.fromisoformat(cached["updated_at"]),
+                updated_by=cached.get("updated_by"),
+            )
+
+        # Cache miss - fetch from database
+        result = await session.execute(select(SystemConfig).where(SystemConfig.key == key))
+        config = result.scalar_one_or_none()
+
+        # Cache the result
+        if config:
+            await cache_service.set(
+                f"config:{key}",
+                {
+                    "key": config.key,
+                    "value": config.value,
+                    "is_secret": config.is_secret,
+                    "description": config.description,
+                    "updated_at": config.updated_at.isoformat(),
+                    "updated_by": config.updated_by,
+                },
+                ttl=300,  # 5 min TTL
+            )
+
+        return config
+
+    async def get_value(self, session: AsyncSession, key: str) -> str | None:
+        """Get config value by key."""
+        config = await self.get_by_key(session, key)
+        return config.value if config else None
+
+    async def set_value(
+        self,
+        session: AsyncSession,
+        key: str,
+        value: str,
+        is_secret: bool = False,
+        description: str | None = None,
+        updated_by: int | None = None,
+    ) -> SystemConfig:
+        """Set config value (upsert)."""
+        config = await self.get_by_key(session, key)
+        if config:
+            config.value = value
+            config.is_secret = is_secret
+            if description is not None:
+                config.description = description
+            config.updated_by = updated_by
+            config.updated_at = datetime.utcnow()
+            await session.flush()
+            await session.refresh(config)
+        else:
+            config = await self.create(
+                session,
+                key=key,
+                value=value,
+                is_secret=is_secret,
+                description=description,
+                updated_by=updated_by,
+            )
+
+        # Invalidate cache
+        await cache_service.delete(f"config:{key}")
+
+        return config
+
+    async def get_all(self, session: AsyncSession) -> list[SystemConfig]:
+        """Get all config entries."""
+        result = await session.execute(select(SystemConfig).order_by(SystemConfig.key))
+        return list(result.scalars().all())
+
+    async def delete_by_key(self, session: AsyncSession, key: str) -> bool:
+        """Delete config by key."""
+        config = await self.get_by_key(session, key)
+        if config:
+            await session.delete(config)
+            await cache_service.delete(f"config:{key}")
+            return True
+        return False
