@@ -265,8 +265,47 @@ elif provider_name == "newprovider":
             </div>
 
             <div class="row mt-4">
+                <div class="col-md-6">
+                    <h4><i class="fa-solid fa-4 me-2 text-primary"></i>Update Admin Panel</h4>
+                    <p class="text-muted">Edit <code>src/admin/views.py</code> - add to <code>ProviderStatusView.providers_page()</code>:</p>
+                    <pre class="bg-dark text-light p-3 rounded"><code># Add to providers list in providers_page()
+providers = [
+    # ... existing providers ...
+    {
+        "name": "newprovider",
+        "display_name": "NewProvider",
+        "description": "NewProvider models",
+        "config_key": "NEWPROVIDER_API_KEY",
+        "default_model": "newprovider-default",
+        "models": models_by_provider.get(
+            "newprovider", []
+        ),
+    },
+]</code></pre>
+                    <div class="alert alert-info mt-3">
+                        <i class="fa-solid fa-info-circle me-2"></i>
+                        This enables testing the new provider from <a href="/admin/providers"><strong>Provider Status</strong></a> page.
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <h4><i class="fa-solid fa-5 me-2 text-primary"></i>Update Help Page (Optional)</h4>
+                    <p class="text-muted">Edit <code>src/admin/views.py</code> - add to <code>HelpView.help_page()</code>:</p>
+                    <pre class="bg-dark text-light p-3 rounded"><code># Add to providers list in help_page()
+providers = [
+    # ... existing providers ...
+    {
+        "name": "NewProvider",
+        "description": "NewProvider models",
+        "config_key": "NEWPROVIDER_API_KEY",
+    },
+]</code></pre>
+                    <p class="text-muted mt-3">This adds the provider to the "Supported Providers" section at the bottom of this page.</p>
+                </div>
+            </div>
+
+            <div class="row mt-4">
                 <div class="col-md-12">
-                    <h4><i class="fa-solid fa-4 me-2 text-primary"></i>Checklist</h4>
+                    <h4><i class="fa-solid fa-6 me-2 text-primary"></i>Checklist</h4>
                     <div class="row">
                         <div class="col-md-4">
                             <div class="card bg-light">
@@ -291,6 +330,7 @@ elif provider_name == "newprovider":
                                         <li><i class="fa-regular fa-square me-2"></i>Add to <code>get_provider()</code></li>
                                         <li><i class="fa-regular fa-square me-2"></i>Add to <code>get_llm_provider_with_config()</code></li>
                                         <li><i class="fa-regular fa-square me-2"></i>Add to <code>CONFIG_KEYS</code></li>
+                                        <li><i class="fa-regular fa-square me-2"></i>Add to <code>ProviderStatusView</code></li>
                                         <li><i class="fa-regular fa-square me-2"></i>Add to settings (optional)</li>
                                     </ul>
                                 </div>

@@ -1,0 +1,311 @@
+{% extends "sqladmin/layout.html" %}
+
+{% block content %}
+<div class="container-xl">
+    <div class="page-header d-print-none">
+        <div class="row align-items-center">
+            <div class="col-auto">
+                <h2 class="page-title">
+                    <i class="fa-solid fa-heartbeat me-2"></i>
+                    Provider Status
+                </h2>
+            </div>
+            <div class="col-auto ms-auto">
+                <button class="btn btn-primary" onclick="testAllProviders()">
+                    <i class="fa-solid fa-play me-2"></i>
+                    Test All Providers
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <div class="row mt-3">
+        {% for provider in providers %}
+        <div class="col-md-4 mb-4">
+            <div class="card h-100" id="card-{{ provider.name }}">
+                <div class="card-header">
+                    <div class="d-flex align-items-center justify-content-between">
+                        <h3 class="card-title mb-0">
+                            <i class="fa-solid fa-server me-2"></i>
+                            {{ provider.display_name }}
+                        </h3>
+                        <span class="badge bg-secondary" id="status-{{ provider.name }}">Not tested</span>
+                    </div>
+                </div>
+                <div class="card-body">
+                    <p class="text-muted mb-3">{{ provider.description }}</p>
+
+                    <div class="mb-3">
+                        <small class="text-muted">Config key:</small>
+                        <code>{{ provider.config_key }}</code>
+                    </div>
+
+                    <div class="mb-3">
+                        <small class="text-muted">Models in registry:</small>
+                        <strong>{{ provider.models|length }}</strong>
+                    </div>
+
+                    <!-- Test Result Area -->
+                    <div id="result-{{ provider.name }}" class="mb-3" style="display: none;">
+                        <div class="alert mb-0" id="alert-{{ provider.name }}">
+                            <div id="result-content-{{ provider.name }}"></div>
+                        </div>
+                    </div>
+
+                    <button class="btn btn-outline-primary w-100"
+                            onclick="testProvider('{{ provider.name }}')"
+                            id="btn-{{ provider.name }}">
+                        <i class="fa-solid fa-flask me-2"></i>
+                        Test Connection
+                    </button>
+                </div>
+
+                <!-- Models List -->
+                {% if provider.models %}
+                <div class="card-footer">
+                    <div class="accordion" id="accordion-{{ provider.name }}">
+                        <div class="accordion-item border-0">
+                            <h2 class="accordion-header">
+                                <button class="accordion-button collapsed p-2" type="button"
+                                        data-bs-toggle="collapse"
+                                        data-bs-target="#models-{{ provider.name }}">
+                                    <small>
+                                        <i class="fa-solid fa-robot me-2"></i>
+                                        Show {{ provider.models|length }} models
+                                    </small>
+                                </button>
+                            </h2>
+                            <div id="models-{{ provider.name }}" class="accordion-collapse collapse">
+                                <div class="accordion-body p-2">
+                                    <div class="list-group list-group-flush">
+                                        {% for model in provider.models %}
+                                        <div class="list-group-item d-flex justify-content-between align-items-center px-0 py-1">
+                                            <div>
+                                                <code class="{% if not model.enabled %}text-muted{% endif %}">{{ model.name }}</code>
+                                                {% if not model.enabled %}
+                                                <span class="badge bg-secondary ms-1">disabled</span>
+                                                {% endif %}
+                                            </div>
+                                            <button class="btn btn-sm btn-outline-secondary"
+                                                    onclick="testModel('{{ model.name }}')"
+                                                    id="btn-model-{{ model.name|replace('.', '-')|replace(':', '-') }}"
+                                                    {% if not model.enabled %}disabled{% endif %}>
+                                                <i class="fa-solid fa-play"></i>
+                                            </button>
+                                        </div>
+                                        {% endfor %}
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+
+    <!-- Test History -->
+    <div class="card mt-4">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <h3 class="card-title mb-0">
+                <i class="fa-solid fa-history me-2"></i>
+                Test History
+            </h3>
+            <button class="btn btn-sm btn-outline-secondary" onclick="clearHistory()">
+                <i class="fa-solid fa-trash me-2"></i>
+                Clear
+            </button>
+        </div>
+        <div class="card-body">
+            <div class="table-responsive">
+                <table class="table table-vcenter" id="history-table">
+                    <thead>
+                        <tr>
+                            <th>Time</th>
+                            <th>Type</th>
+                            <th>Name</th>
+                            <th>Status</th>
+                            <th>Latency</th>
+                            <th>Details</th>
+                        </tr>
+                    </thead>
+                    <tbody id="history-body">
+                        <tr id="history-empty">
+                            <td colspan="6" class="text-center text-muted">No tests run yet</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+const API_BASE = '/api/v1';
+
+function getAuthHeaders() {
+    // Get token from cookie or session
+    return {
+        'Content-Type': 'application/json',
+    };
+}
+
+async function testProvider(providerName) {
+    const btn = document.getElementById(`btn-${providerName}`);
+    const status = document.getElementById(`status-${providerName}`);
+    const result = document.getElementById(`result-${providerName}`);
+    const alert = document.getElementById(`alert-${providerName}`);
+    const content = document.getElementById(`result-content-${providerName}`);
+    const card = document.getElementById(`card-${providerName}`);
+
+    // Set loading state
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin me-2"></i>Testing...';
+    status.className = 'badge bg-warning';
+    status.textContent = 'Testing...';
+
+    try {
+        const response = await fetch(`${API_BASE}/admin/providers/${providerName}/test`, {
+            method: 'POST',
+            headers: getAuthHeaders(),
+            credentials: 'include'
+        });
+
+        const data = await response.json();
+        result.style.display = 'block';
+
+        if (data.status === 'ok') {
+            status.className = 'badge bg-success';
+            status.textContent = 'OK';
+            alert.className = 'alert alert-success mb-0';
+            content.innerHTML = `
+                <strong>Success!</strong><br>
+                <small>
+                    Model: <code>${data.model}</code><br>
+                    Latency: ${data.latency_ms}ms<br>
+                    Tokens: ${data.prompt_tokens} + ${data.completion_tokens}
+                </small>
+            `;
+            card.classList.remove('border-danger');
+            card.classList.add('border-success');
+        } else {
+            status.className = 'badge bg-danger';
+            status.textContent = 'Error';
+            alert.className = 'alert alert-danger mb-0';
+            content.innerHTML = `
+                <strong>Failed</strong><br>
+                <small class="text-break">${data.error || 'Unknown error'}</small>
+            `;
+            card.classList.remove('border-success');
+            card.classList.add('border-danger');
+        }
+
+        addToHistory('provider', providerName, data);
+
+    } catch (error) {
+        status.className = 'badge bg-danger';
+        status.textContent = 'Error';
+        result.style.display = 'block';
+        alert.className = 'alert alert-danger mb-0';
+        content.innerHTML = `<strong>Request failed</strong><br><small>${error.message}</small>`;
+        card.classList.add('border-danger');
+
+        addToHistory('provider', providerName, {status: 'error', error: error.message, latency_ms: 0});
+    }
+
+    // Reset button
+    btn.disabled = false;
+    btn.innerHTML = '<i class="fa-solid fa-flask me-2"></i>Test Connection';
+}
+
+async function testModel(modelName) {
+    const safeName = modelName.replace(/\./g, '-').replace(/:/g, '-');
+    const btn = document.getElementById(`btn-model-${safeName}`);
+
+    if (!btn) return;
+
+    // Set loading state
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
+
+    try {
+        const response = await fetch(`${API_BASE}/admin/models/${encodeURIComponent(modelName)}/test`, {
+            method: 'POST',
+            headers: getAuthHeaders(),
+            credentials: 'include'
+        });
+
+        const data = await response.json();
+
+        if (data.status === 'ok') {
+            btn.className = 'btn btn-sm btn-success';
+            btn.innerHTML = '<i class="fa-solid fa-check"></i>';
+        } else {
+            btn.className = 'btn btn-sm btn-danger';
+            btn.innerHTML = '<i class="fa-solid fa-times"></i>';
+        }
+
+        addToHistory('model', modelName, data);
+
+    } catch (error) {
+        btn.className = 'btn btn-sm btn-danger';
+        btn.innerHTML = '<i class="fa-solid fa-times"></i>';
+        addToHistory('model', modelName, {status: 'error', error: error.message, latency_ms: 0});
+    }
+
+    // Reset button after 3 seconds
+    setTimeout(() => {
+        btn.className = 'btn btn-sm btn-outline-secondary';
+        btn.innerHTML = '<i class="fa-solid fa-play"></i>';
+        btn.disabled = false;
+    }, 3000);
+}
+
+async function testAllProviders() {
+    const providers = ['openai', 'anthropic', 'gigachat'];
+    for (const provider of providers) {
+        await testProvider(provider);
+    }
+}
+
+function addToHistory(type, name, data) {
+    const tbody = document.getElementById('history-body');
+    const emptyRow = document.getElementById('history-empty');
+
+    if (emptyRow) {
+        emptyRow.remove();
+    }
+
+    const now = new Date().toLocaleTimeString();
+    const statusClass = data.status === 'ok' ? 'bg-success' : 'bg-danger';
+    const statusText = data.status === 'ok' ? 'OK' : 'Error';
+    const details = data.status === 'ok'
+        ? `${data.prompt_tokens || 0} + ${data.completion_tokens || 0} tokens`
+        : (data.error || 'Unknown error').substring(0, 50);
+
+    const row = document.createElement('tr');
+    row.innerHTML = `
+        <td><small>${now}</small></td>
+        <td><span class="badge bg-${type === 'provider' ? 'primary' : 'info'}">${type}</span></td>
+        <td><code>${name}</code></td>
+        <td><span class="badge ${statusClass}">${statusText}</span></td>
+        <td>${data.latency_ms || 0}ms</td>
+        <td><small class="text-muted">${details}</small></td>
+    `;
+
+    tbody.insertBefore(row, tbody.firstChild);
+
+    // Keep only last 20 entries
+    while (tbody.children.length > 20) {
+        tbody.removeChild(tbody.lastChild);
+    }
+}
+
+function clearHistory() {
+    const tbody = document.getElementById('history-body');
+    tbody.innerHTML = '<tr id="history-empty"><td colspan="6" class="text-center text-muted">No tests run yet</td></tr>';
+}
+</script>
+{% endblock %}

@@ -12,6 +12,7 @@ from src.admin.views import (
     HelpView,
     MessageAdmin,
     ModelAdmin,
+    ProviderStatusView,
     SystemConfigAdmin,
     TokenBalanceAdmin,
     TokenTransactionAdmin,
@@ -53,6 +54,7 @@ def setup_admin(app: FastAPI) -> Admin:
 
     # Register custom views (must be first for menu order)
     admin.add_view(UsersAdmin)
+    admin.add_view(ProviderStatusView)
 
     # Register model views
     admin.add_view(ModelAdmin)
