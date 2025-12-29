@@ -383,6 +383,67 @@ class SystemConfigAdmin(ModelView, model=SystemConfig):
     can_view_details = True
 
 
+class ProviderStatusView(BaseView):
+    """Custom view for testing LLM providers and models."""
+
+    name = "Provider Status"
+    icon = "fa-solid fa-heartbeat"
+
+    @expose("/providers", methods=["GET"])
+    async def providers_page(self, request: Request) -> Response:
+        """Display providers status page with test buttons."""
+        from src.domain.model_registry import model_registry
+        from src.integrations.llm_factory import SUPPORTED_PROVIDERS
+
+        # Get all models from registry grouped by provider
+        all_models = model_registry.get_all_models()
+        models_by_provider: dict[str, list] = {p: [] for p in SUPPORTED_PROVIDERS}
+
+        for model in all_models:
+            if model.provider in models_by_provider:
+                models_by_provider[model.provider].append(
+                    {
+                        "name": model.name,
+                        "enabled": model.enabled,
+                        "context_window": model.context_window,
+                    }
+                )
+
+        # Provider metadata
+        providers = [
+            {
+                "name": "openai",
+                "display_name": "OpenAI",
+                "description": "GPT-4, GPT-3.5, and compatible models",
+                "config_key": "OPENAI_API_KEY",
+                "default_model": "gpt-3.5-turbo",
+                "models": models_by_provider.get("openai", []),
+            },
+            {
+                "name": "anthropic",
+                "display_name": "Anthropic",
+                "description": "Claude 3, Claude 2 models",
+                "config_key": "ANTHROPIC_API_KEY",
+                "default_model": "claude-3-haiku-20240307",
+                "models": models_by_provider.get("anthropic", []),
+            },
+            {
+                "name": "gigachat",
+                "display_name": "GigaChat",
+                "description": "Sber GigaChat models",
+                "config_key": "GIGACHAT_AUTH_KEY",
+                "default_model": "GigaChat",
+                "models": models_by_provider.get("gigachat", []),
+            },
+        ]
+
+        return await self.templates.TemplateResponse(
+            request,
+            "sqladmin/providers_status.html",
+            context={"providers": providers},
+        )
+
+
 class HelpView(BaseView):
     """Custom view with instructions for admin panel."""
 

@@ -18,8 +18,16 @@ logger = get_logger(__name__)
 CONFIG_KEYS = {
     # LLM Provider API Keys
     "OPENAI_API_KEY": {"env": "OPENAI_API_KEY", "is_secret": True, "description": "OpenAI API key"},
-    "OPENAI_BASE_URL": {"env": "OPENAI_BASE_URL", "is_secret": False, "description": "OpenAI API base URL"},
-    "OPENAI_ORG_ID": {"env": "OPENAI_ORG_ID", "is_secret": False, "description": "OpenAI organization ID"},
+    "OPENAI_BASE_URL": {
+        "env": "OPENAI_BASE_URL",
+        "is_secret": False,
+        "description": "OpenAI API base URL",
+    },
+    "OPENAI_ORG_ID": {
+        "env": "OPENAI_ORG_ID",
+        "is_secret": False,
+        "description": "OpenAI organization ID",
+    },
     "ANTHROPIC_API_KEY": {
         "env": "ANTHROPIC_API_KEY",
         "is_secret": True,
@@ -46,7 +54,11 @@ CONFIG_KEYS = {
         "is_secret": False,
         "description": "Default LLM model name",
     },
-    "LLM_TIMEOUT": {"env": "LLM_TIMEOUT", "is_secret": False, "description": "LLM request timeout in seconds"},
+    "LLM_TIMEOUT": {
+        "env": "LLM_TIMEOUT",
+        "is_secret": False,
+        "description": "LLM request timeout in seconds",
+    },
     "LLM_MAX_RETRIES": {
         "env": "LLM_MAX_RETRIES",
         "is_secret": False,
