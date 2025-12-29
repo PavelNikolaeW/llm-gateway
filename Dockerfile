@@ -38,6 +38,7 @@ ENV PATH="/opt/venv/bin:$PATH"
 
 # Copy application code
 COPY src/ ./src/
+COPY migrations/ ./migrations/
 COPY alembic.ini ./alembic.ini
 
 # Set ownership
