@@ -159,21 +159,11 @@ class TokenBalanceRepository(BaseRepository[TokenBalance]):
     async def get_by_user(self, session: AsyncSession, user_id: int) -> TokenBalance | None:
         """Get token balance for a user.
 
-        Uses cache with 5 min TTL, falls back to database on miss.
+        Always fetches from database to ensure object is attached to session.
+        Uses cache only for read-only operations.
         """
-        # Try cache first
-        cached = await cache_service.get_balance(user_id)
-        if cached:
-            # Reconstruct TokenBalance from cached data
-            balance = TokenBalance(
-                user_id=cached["user_id"],
-                balance=cached["balance"],
-                limit=cached.get("limit"),
-                updated_at=datetime.fromisoformat(cached["updated_at"]),
-            )
-            return balance
-
-        # Cache miss - fetch from database
+        # Always fetch from database to ensure the object is attached to session
+        # This prevents "is not persistent within this Session" errors
         balance = await session.get(TokenBalance, user_id)
 
         # Cache the result for next time

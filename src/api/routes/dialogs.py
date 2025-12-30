@@ -113,3 +113,32 @@ async def get_dialog(
         ForbiddenError: If user doesn't own dialog (403)
     """
     return await service.get_dialog(session, dialog_id, user_id, is_admin)
+
+
+@router.delete(
+    "/{dialog_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Delete dialog",
+    description="Delete a specific dialog by its ID. Users can only delete their own dialogs unless admin.",
+)
+async def delete_dialog(
+    dialog_id: UUID,
+    session: DbSession,
+    user_id: CurrentUserId,
+    is_admin: IsAdmin,
+    service: DialogServiceDep,
+) -> None:
+    """Delete dialog by ID.
+
+    Args:
+        dialog_id: Dialog UUID
+        session: Database session
+        user_id: Current user ID from JWT
+        is_admin: Whether user is admin
+        service: Dialog service
+
+    Raises:
+        NotFoundError: If dialog not found (404)
+        ForbiddenError: If user doesn't own dialog (403)
+    """
+    await service.delete_dialog(session, dialog_id, user_id, is_admin)

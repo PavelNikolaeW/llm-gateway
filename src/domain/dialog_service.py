@@ -163,3 +163,32 @@ class DialogService:
         return DialogList(
             items=items, total=total, page=page, page_size=page_size, has_next=has_next
         )
+
+    async def delete_dialog(
+        self, session: AsyncSession, dialog_id: UUID, user_id: int, is_admin: bool = False
+    ) -> None:
+        """Delete dialog by ID with ownership verification.
+
+        Args:
+            session: Database session
+            dialog_id: Dialog ID to delete
+            user_id: ID of the requesting user
+            is_admin: Whether user is admin (bypasses ownership check)
+
+        Raises:
+            NotFoundError: If dialog not found
+            ForbiddenError: If user doesn't own dialog and is not admin
+        """
+        dialog = await self.dialog_repo.get_by_id(session, dialog_id)
+
+        if not dialog:
+            raise NotFoundError(f"Dialog {dialog_id} not found")
+
+        # Verify ownership (admins can delete any dialog)
+        if not is_admin and dialog.user_id != user_id:
+            raise ForbiddenError(f"Access denied to dialog {dialog_id}")
+
+        await self.dialog_repo.delete(session, dialog)
+        await session.commit()
+
+        logger.info(f"Deleted dialog {dialog_id} by user {user_id}")
