@@ -1,8 +1,22 @@
-name: Claude Code Review
+name: Claude Review (llm-gateway)
 
 on:
   pull_request:
     types: [opened, synchronize, reopened]
+  workflow_dispatch:
+    inputs:
+      model:
+        description: "Claude model (Sonnet default; use Opus for hard PRs)"
+        required: false
+        default: "claude-sonnet-4-5-20250929"
+      test_scope:
+        description: "tests to run: unit|integration|all"
+        required: false
+        default: "unit"
+
+concurrency:
+  group: claude-review-llm-gateway-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   review:
@@ -11,30 +25,141 @@ jobs:
       contents: read
       pull-requests: write
       id-token: write
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_USER: postgres
+          POSTGRES_DB: test_db
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d test_db"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 30
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v5
         with:
-          fetch-depth: 1
+          fetch-depth: 0
 
-      - name: PR Review with Progress Tracking
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install deps + tests (best-effort but visible)
+        shell: bash
+        env:
+          # Common CI defaults (tests should override/mocks as needed)
+          DATABASE_URL: postgresql+psycopg://postgres:postgres@127.0.0.1:5432/test_db
+          REDIS_URL: redis://127.0.0.1:6379/0
+          BACKEND_AUTH_URL: http://127.0.0.1:8000/api/v1/login/ # placeholder; integration tests should mock/stub
+        run: |
+          set -euo pipefail
+          python -m pip install -U pip
+
+          echo "== Incoming tasks =="
+          if [ -f GATEWAY_TASKS.md ]; then
+            echo "GATEWAY_TASKS.md exists (incoming tasks)."
+          fi
+
+          echo "== Install deps =="
+          if [ -f pyproject.toml ] && grep -q "tool.poetry" pyproject.toml; then
+            pip install poetry
+            poetry install --no-interaction
+            echo "== Optional: lint/typecheck if configured =="
+            poetry run ruff check . || true
+            poetry run ruff format --check . || true
+            poetry run mypy . || true
+
+            echo "== Run tests per scope =="
+            case "${{ inputs.test_scope }}" in
+              unit)        poetry run pytest tests/unit/ -v --tb=short ;;
+              integration) poetry run pytest tests/integration/ -v --tb=short ;;
+              all)         poetry run pytest tests/ -v --tb=short ;;
+              *)           poetry run pytest tests/unit/ -v --tb=short ;;
+            esac
+          elif [ -f pyproject.toml ]; then
+            pip install -e ".[dev]" || pip install -e .
+            ruff check . || true
+            ruff format --check . || true
+            mypy . || true
+
+            case "${{ inputs.test_scope }}" in
+              unit)        pytest tests/unit/ -v --tb=short ;;
+              integration) pytest tests/integration/ -v --tb=short ;;
+              all)         pytest tests/ -v --tb=short ;;
+              *)           pytest tests/unit/ -v --tb=short ;;
+            esac
+          elif [ -f requirements.txt ]; then
+            pip install -r requirements.txt
+            [ -f requirements-dev.txt ] && pip install -r requirements-dev.txt || true
+
+            case "${{ inputs.test_scope }}" in
+              unit)        pytest tests/unit/ -v --tb=short ;;
+              integration) pytest tests/integration/ -v --tb=short ;;
+              all)         pytest tests/ -v --tb=short ;;
+              *)           pytest tests/unit/ -v --tb=short ;;
+            esac
+          else
+            echo "No pyproject.toml/requirements.txt found; skipping installs/tests."
+          fi
+
+      - name: Claude PR review (strict, gateway rules)
         uses: anthropics/claude-code-action@v1
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           claude_args: |
-            --model claude-3-5-haiku-20241022
-            --allowedTools "Read" "Glob" "Grep" "Bash(gh pr:*)" "Bash(gh api:*)" "Bash(git:*)"
+            --model ${{ inputs.model || 'claude-sonnet-4-5-20250929' }}
+            --max-turns 50
+            --allowedTools "Read" "Glob" "Grep" "Bash(gh pr:*)" "Bash(gh api:*)" "Bash(git:*)" "Bash(pytest:*)" "Bash(poetry:*)" "Bash(pip:*)" "Bash(python:*)" "Bash(alembic:*)" "Bash(ruff:*)" "Bash(mypy:*)"
           prompt: |
-            Review PR #${{ github.event.pull_request.number }} for code quality, potential bugs, and best practices.
+            You are a STRICT reviewer for llm-gateway.
+            Domain: provider-agnostic LLM gateway + admin panel (SQLAdmin), unit+integration tests, packs (PACK-*.json).
+            No rubber-stamp. Never APPROVE.
 
-            First, use 'gh pr diff ${{ github.event.pull_request.number }}' to see the changes.
-            Then read the modified files to understand the context.
+            Repo rules you must enforce:
+            - Development only in feature/fix branches; never suggest committing to main.
+            - ALWAYS require tests before commit: `pytest tests/ -v --tb=short` (already policy).
+            - NEVER change other services directly (omnimap-back/front/sync). If needed, require FRONTEND_TASKS.md/BACKEND_TASKS.md with concrete tasks.
+            - If migrations/deploy config/env/deps/ports change: require sync note with omnimap-platform (deployment repo).
 
-            Provide constructive feedback on:
-            - Code correctness and logic errors
-            - Potential bugs or edge cases
-            - Performance considerations
-            - Security issues
-            - Code style and maintainability
+            Required workflow:
+            1) gh pr diff ${{ github.event.pull_request.number }}
+            2) gh pr view ${{ github.event.pull_request.number }} --json files --jq '.files[].path'
+            3) Read ALL modified files + any referenced code.
+            4) If PACK-*.json changed, you MUST read it and review code changes against it.
 
-            After reviewing, submit a PR review with your findings using 'gh pr review ${{ github.event.pull_request.number }}'.
+            Mandatory checks:
+            - Correctness: streaming/SSE framing, cancellation, retries/timeouts, usage/quota accounting, idempotency
+            - Security: authz, JWT/session handling for /admin, secret leakage, SSRF via BACKEND_AUTH_URL, prompt/tool injection surfaces
+            - Performance: async client reuse, connection leaks, DB transaction scope, N+1, pagination
+            - Data/Migrations: alembic revisions correctness, downgrade safety, indexes
+            - Admin panel: login flow via omnimap-back, staff-only gate, session storage, /admin/models/reload auth
+
+            CI evidence rules:
+            - If unit/integration tests were not run or results are unclear: REQUEST_CHANGES with exact commands.
+            - If integration tests depend on real DB, verify they are isolated and use transactions/cleanup.
+
+            Output format (required):
+            1) Summary (1-3 bullets)
+            2) High-risk issues (file + snippet/line context + why + concrete fix)
+            3) Medium/low issues (same)
+            4) Suggested tests to add (>=2; include exact pytest paths/names)
+            5) PACK compliance notes (if packs changed or feature aligns with a pack)
+            6) Cross-service/deploy impact + required task files (if any)
+
+            Submit:
+              - REQUEST_CHANGES if any high/medium issue or uncertainty
+              - otherwise COMMENT (never APPROVE)
+            Use:
+              gh pr review ${{ github.event.pull_request.number }} --request-changes -b "<body>"
+              OR
+              gh pr review ${{ github.event.pull_request.number }} --comment -b "<body>"
