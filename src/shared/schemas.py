@@ -200,6 +200,7 @@ class MessageResponse(BaseModel):
     prompt_tokens: int | None = None
     completion_tokens: int | None = None
     created_at: datetime
+    graph_patch: dict[str, Any] | None = None
 
     model_config = ConfigDict(from_attributes=True)
 

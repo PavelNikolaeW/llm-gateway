@@ -359,7 +359,22 @@ class MessageService:
             f"tokens={total_tokens}, latency={latency_ms}ms"
         )
 
-        return MessageResponse.model_validate(assistant_message)
+        # Extract graph patch from response if requested
+        graph_patch = None
+        if data.request_graph_patch:
+            graph_patch = extract_patch_from_response(response_content)
+
+        # Build response with graph_patch
+        return MessageResponse(
+            id=assistant_message.id,
+            dialog_id=assistant_message.dialog_id,
+            role=assistant_message.role,
+            content=assistant_message.content,
+            prompt_tokens=assistant_message.prompt_tokens,
+            completion_tokens=assistant_message.completion_tokens,
+            created_at=assistant_message.created_at,
+            graph_patch=graph_patch,
+        )
 
     async def send_message_stream(
         self,
