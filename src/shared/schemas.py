@@ -170,6 +170,12 @@ class MessageCreate(BaseModel):
     """Schema for creating a message."""
 
     content: str = Field(..., min_length=1, description="Message content")
+    graph_context: dict[str, Any] | None = Field(
+        None, description="Graph snapshot v2 for context"
+    )
+    request_graph_patch: bool = Field(
+        False, description="Request graph patch in response"
+    )
 
     @field_validator("content")
     @classmethod
@@ -194,6 +200,7 @@ class MessageResponse(BaseModel):
     prompt_tokens: int | None = None
     completion_tokens: int | None = None
     created_at: datetime
+    graph_patch: dict[str, Any] | None = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -206,6 +213,7 @@ class StreamChunk(BaseModel):
     message_id: UUID | None = None
     prompt_tokens: int | None = None
     completion_tokens: int | None = None
+    graph_patch: dict[str, Any] | None = None
 
 
 # Message Events

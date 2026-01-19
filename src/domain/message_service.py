@@ -22,6 +22,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.data.models import Dialog
 from src.data.repositories import DialogRepository, MessageRepository
 from src.domain.token_service import TokenService
+from src.domain.graph_prompt_builder import (
+    augment_system_prompt,
+    augment_user_message,
+    extract_patch_from_response,
+)
 from src.shared.exceptions import (
     ForbiddenError,
     InsufficientTokensError,
@@ -163,22 +168,43 @@ class MessageService:
         self,
         session: AsyncSession,
         dialog: Dialog,
+        graph_context: dict[str, Any] | None = None,
+        request_graph_patch: bool = False,
     ) -> list[dict[str, str]]:
         """Build messages list for LLM API.
 
         Includes system prompt (if any) and conversation history.
         User message should already be saved to DB before calling this.
+
+        Args:
+            session: Database session
+            dialog: Dialog model
+            graph_context: Graph snapshot v2 for context (optional)
+            request_graph_patch: Whether to request a patch in response
         """
         messages: list[dict[str, str]] = []
 
+        # Build system prompt with graph instructions if graph context is provided
+        system_prompt = dialog.system_prompt
+        if graph_context:
+            system_prompt = augment_system_prompt(system_prompt, request_graph_patch)
+
         # Add system prompt if present
-        if dialog.system_prompt:
-            messages.append({"role": "system", "content": dialog.system_prompt})
+        if system_prompt:
+            messages.append({"role": "system", "content": system_prompt})
 
         # Get conversation history (includes the just-saved user message)
         history = await self.message_repo.get_by_dialog(session, dialog.id)
-        for msg in history:
-            messages.append({"role": msg.role, "content": msg.content})
+        for i, msg in enumerate(history):
+            content = msg.content
+            # Augment the last user message with graph context
+            if (
+                i == len(history) - 1
+                and msg.role == "user"
+                and graph_context
+            ):
+                content = augment_user_message(content, graph_context)
+            messages.append({"role": msg.role, "content": content})
 
         return messages
 
@@ -242,7 +268,13 @@ class MessageService:
         )
 
         # Build messages for LLM (user message already saved above)
-        messages = await self._build_messages_for_llm(session, dialog)
+        # Pass graph context if provided
+        messages = await self._build_messages_for_llm(
+            session,
+            dialog,
+            graph_context=data.graph_context,
+            request_graph_patch=data.request_graph_patch,
+        )
 
         # Use provided provider or default
         provider = llm_provider or self.llm_provider
@@ -327,7 +359,22 @@ class MessageService:
             f"tokens={total_tokens}, latency={latency_ms}ms"
         )
 
-        return MessageResponse.model_validate(assistant_message)
+        # Extract graph patch from response if requested
+        graph_patch = None
+        if data.request_graph_patch:
+            graph_patch = extract_patch_from_response(response_content)
+
+        # Build response with graph_patch
+        return MessageResponse(
+            id=assistant_message.id,
+            dialog_id=assistant_message.dialog_id,
+            role=assistant_message.role,
+            content=assistant_message.content,
+            prompt_tokens=assistant_message.prompt_tokens,
+            completion_tokens=assistant_message.completion_tokens,
+            created_at=assistant_message.created_at,
+            graph_patch=graph_patch,
+        )
 
     async def send_message_stream(
         self,
@@ -389,7 +436,13 @@ class MessageService:
         )
 
         # Build messages for LLM (user message already saved above)
-        messages = await self._build_messages_for_llm(session, dialog)
+        # Pass graph context if provided
+        messages = await self._build_messages_for_llm(
+            session,
+            dialog,
+            graph_context=data.graph_context,
+            request_graph_patch=data.request_graph_patch,
+        )
 
         # Use provided provider or default
         provider = llm_provider or self.llm_provider
@@ -428,6 +481,11 @@ class MessageService:
         except Exception as e:
             await session.rollback()
             raise LLMError(f"LLM streaming error: {e}")
+
+        # Extract graph patch from response if requested
+        graph_patch = None
+        if data.request_graph_patch:
+            graph_patch = extract_patch_from_response(full_response)
 
         # Estimate tokens if provider returned 0 (e.g. LM Studio doesn't support usage)
         if prompt_tokens == 0 and completion_tokens == 0:
@@ -483,13 +541,14 @@ class MessageService:
             )
         )
 
-        # Yield final chunk with message ID
+        # Yield final chunk with message ID and graph patch (if extracted)
         yield StreamChunk(
             content="",
             done=True,
             message_id=assistant_message.id,
             prompt_tokens=prompt_tokens,
             completion_tokens=completion_tokens,
+            graph_patch=graph_patch,
         )
 
     async def get_messages(
