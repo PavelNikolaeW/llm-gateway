@@ -29,7 +29,7 @@ dependencies = [
 
     # Auth
     "pyjwt>=2.8.0",
-    "cryptography>=42.0.0",
+    "cryptography>=46.0.7",
 
     # Admin Panel
     "sqladmin>=0.20.0",
